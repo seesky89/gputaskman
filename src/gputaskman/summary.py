@@ -39,7 +39,11 @@ _VRAM_USED = next(reader for key, _label, _kind, reader in METRICS if key == "vr
 
 
 def _number(v) -> float | None:
-    return v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+    """A finite recorded number, kept as recorded, or None. An integer too large for a float is not a reading."""
+    try:
+        return v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+    except OverflowError:
+        return None
 
 
 def _dev(s: dict, key: str):
