@@ -57,19 +57,28 @@ class SensorsTests(unittest.TestCase):
         self.assertEqual([h["name"] for h in found], ["k10temp"])
         self.assertEqual(found[0]["files"], {"temp1_label": "Tctl", "temp1_input": "61000"})
 
+    def test_cpu_capture_preserves_root_read_error(self):
+        found = cpu_hwmons(os.path.join(self.tmp.name, "missing"))
+        self.assertEqual(len(found), 1)
+        self.assertEqual(found[0]["error"]["type"], "FileNotFoundError")
+
     def test_amdsmi_capture_records_each_value_or_error(self):
         def metric(handle, sensor, which):
             if which == 2:
-                raise RuntimeError("not supported")
+                raise RuntimeError(r"vendor error from C:\Users\private\amd\driver.dll")
+            if sensor == 2:
+                return r"C:\Users\private\amd\secret"
             return 0
 
-        api = SimpleNamespace(AmdSmiTemperatureType=SimpleNamespace(EDGE=1),
+        api = SimpleNamespace(AmdSmiTemperatureType=SimpleNamespace(EDGE=1, HOTSPOT=2),
                               AmdSmiTemperatureMetric=SimpleNamespace(CURRENT=1, CRITICAL=2),
                               amdsmi_get_temp_metric=metric)
         out = amdsmi_temps(SimpleNamespace(api=api, handle="gpu"))
-        self.assertEqual(out["readings"]["EDGE.CURRENT"], "0")
-        self.assertEqual(out["readings"]["EDGE.CRITICAL"], {"error": "RuntimeError: not supported"})
-        self.assertNotIn("HOTSPOT.CURRENT", out["readings"])  # absent from this wrapper's enum
+        self.assertEqual(out["readings"]["EDGE.CURRENT"], 0)
+        self.assertEqual(out["readings"]["EDGE.CRITICAL"], {"error": {"type": "RuntimeError", "errno": None}})
+        self.assertEqual(out["readings"]["HOTSPOT.CURRENT"], {"type": "str"})
+        self.assertNotIn("private", repr(out))
+        self.assertNotIn("VRAM.CURRENT", out["readings"])  # absent from this wrapper's enum
 
     def test_adl_capture_dumps_supported_pmlog_sensors_and_overdrive_edge(self):
         from gputaskman.sensors import adl_temps
@@ -90,7 +99,8 @@ class SensorsTests(unittest.TestCase):
                    "ADL2_OverdriveN_Temperature_Get": edge}
         adl = SimpleNamespace(index=0, context=None, _optional=lambda name, argtypes: exports.get(name))
         out = adl_temps(adl)
-        self.assertEqual(out["pmlog"], {"status": 0, "supported": {"8": 52}})
+        self.assertEqual(out["pmlog"], {"status": 0, "edge_sensor_index": 8, "edge_unit": "C",
+                                        "supported": {"8": 52}})
         self.assertEqual(out["overdrive_n"]["version"], 7)
         self.assertEqual(out["overdrive_n"]["edge_millidegrees"], -1)
 

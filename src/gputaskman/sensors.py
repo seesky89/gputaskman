@@ -7,6 +7,7 @@ turned into a test fixture. It reports no paths outside sysfs, process names, or
 from __future__ import annotations
 
 import ctypes
+import math
 import os
 import platform
 import re
@@ -18,13 +19,24 @@ AMDSMI_TYPES = ("EDGE", "HOTSPOT", "JUNCTION", "VRAM")
 AMDSMI_METRICS = ("CURRENT", "CRITICAL")
 
 
-def _error(error: BaseException) -> str:
-    return f"{type(error).__name__}: {error}"[:200]
+def _error(error: BaseException) -> dict:
+    return {"type": type(error).__name__, "errno": getattr(error, "errno", None)}
+
+
+def _reading(value):
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else {"type": "non-finite number"}
+    return {"type": type(value).__name__}
 
 
 def hwmon_temps(hwmon: str) -> dict:
     """Every temp* label/input/crit file in one hwmon directory, raw, with read errors kept."""
-    entry: dict = {"hwmon": os.path.basename(hwmon), "files": {}}
+    entry: dict = {"hwmon": os.path.basename(hwmon), "units": {"temp*_input": "milli-C", "temp*_crit": "milli-C"},
+                   "files": {}}
     try:
         with open(os.path.join(hwmon, "name")) as f:
             entry["name"] = f.read().strip()
@@ -58,8 +70,8 @@ def device_hwmons(device: str) -> list[dict]:
 def cpu_hwmons(root: str = "/sys/class/hwmon") -> list[dict]:
     try:
         dirs = sorted(os.listdir(root))
-    except OSError:
-        return []
+    except OSError as error:
+        return [{"error": _error(error)}]
     found = []
     for d in dirs:
         entry = hwmon_temps(os.path.join(root, d))
@@ -72,7 +84,7 @@ def amdsmi_temps(amdsmi) -> dict:
     """Raw AMD SMI temperature metrics for the matched GPU: the value, or the error, per call."""
     api, handle = getattr(amdsmi, "api", None), getattr(amdsmi, "handle", None)
     if api is None or handle is None:
-        return {"available": False, "status": getattr(amdsmi, "status", "")}
+        return {"available": False, "has_status": bool(getattr(amdsmi, "status", ""))}
     types = getattr(api, "AmdSmiTemperatureType", None)
     metrics = getattr(api, "AmdSmiTemperatureMetric", None)
     readings = {}
@@ -82,10 +94,10 @@ def amdsmi_temps(amdsmi) -> dict:
             if tv is None or mv is None:
                 continue
             try:
-                readings[f"{t}.{m}"] = repr(api.amdsmi_get_temp_metric(handle, tv, mv))
+                readings[f"{t}.{m}"] = _reading(api.amdsmi_get_temp_metric(handle, tv, mv))
             except Exception as error:
                 readings[f"{t}.{m}"] = {"error": _error(error)}
-    return {"available": True, "readings": readings}
+    return {"available": True, "unit": "C", "readings": readings}
 
 
 def adl_temps(adl) -> dict:
@@ -103,7 +115,7 @@ def adl_temps(adl) -> dict:
         metrics.size = ctypes.sizeof(metrics)
         try:
             status = pmlog(adl.context, adl.index, ctypes.byref(metrics))
-            out["pmlog"] = {"status": status,
+            out["pmlog"] = {"status": status, "edge_sensor_index": 8, "edge_unit": "C",
                             "supported": {str(i): s.value for i, s in enumerate(metrics.sensors) if s.supported}}
         except (OSError, AttributeError) as error:
             out["pmlog"] = {"error": _error(error)}
@@ -124,6 +136,7 @@ def adl_temps(adl) -> dict:
         try:
             od["edge_status"] = temp_fn(adl.context, adl.index, _ADL_OVERDRIVE_TEMPERATURE_EDGE, ctypes.byref(temp))
             od["edge_millidegrees"] = temp.value
+            od["edge_unit"] = "milli-C"
         except (OSError, AttributeError) as error:
             od["edge_error"] = _error(error)
     out["overdrive_n"] = od or {"error": "exports missing"}
@@ -157,12 +170,13 @@ def report(collector) -> dict:
         sources["adl"] = adl_temps(collector.adl)
     return {
         "gputaskman": __version__,
-        "os": {"system": platform.system(), "release": platform.release(), "version": platform.version()},
+        "os": {"system": platform.system(), "release": platform.release(),
+               **({"build": platform.version()} if platform.system() == "Windows" else {})},
         "backend": collector.backend,
         "gpu": gpu,
         "driver": snap.driver,
-        "shown": {"temp": nv.temp if nv else None, "temp_kind": nv.temp_kind if nv else "",
+        "shown": {"temp": nv.temp if nv else None, "unit": "C", "temp_kind": nv.temp_kind if nv else "",
                   "source": nv.source if nv else None},
-        "status": snap.counter_status,
+        "has_status": bool(snap.counter_status),
         "sources": sources,
     }
