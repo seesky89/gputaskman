@@ -90,7 +90,7 @@ or PowerShell in the extracted folder:
 No Python, uv, CUDA Toolkit, model download, or installation is needed. A supported GPU with a
 current Windows WDDM driver is required. Release builds of `gputaskman.exe` are code-signed with
 Azure Trusted Signing; check with `Get-AuthenticodeSignature .\gputaskman.exe` (releases before
-v0.4.7 are unsigned). There is no installer. Each ZIP includes licenses and a `.zip.sha256`
+v0.5.0 are unsigned). There is no installer. Each ZIP includes licenses and a `.zip.sha256`
 companion file is published for integrity checks.
 
 ## Clone and run
@@ -1557,7 +1557,7 @@ file paths, but model and process names still require review.
 |---|---|
 | `uv` or `git` is not recognized | Install the prerequisites, then open a new terminal |
 | Empty or incomplete GPU readings | Check the GPU driver and WDDM 2.0+ support in `dxdiag`; use a normal local desktop session |
-| "supports Windows and Linux/WSL only" | macOS is not supported |
+| "supports Windows (WDDM), Linux/WSL ... and macOS (Apple Silicon) only" | The operating system is not supported (for example FreeBSD) |
 | WSL: `Windows host counters: off (WSL interop is disabled)` | Enable `[interop]` in `/etc/wsl.conf`, then `wsl --shutdown`; or accept device-wide numbers |
 | WSL: `starting` for a few seconds | The first Windows counter sample takes about 2.5 s |
 | WSL: `unmatched` | No Windows adapter's usage matched the NVML device; multi-GPU WSL is not validated |
